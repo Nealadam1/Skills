@@ -11,7 +11,7 @@ skills/
   deploy/                    preflight -> confirm -> promote -> watch -> verify digest -> report
   rollback/                  back to last known-good via Git or Jenkins, without drift
   diagnose-deploy/           find the failing layer, name the owner, draft the DevOps escalation
-  bitbucket/                 Cloud and Data Center REST: statuses, PRs, merge checks
+  bitbucket/                 Data Center: git over SSH :7999, REST for statuses, PRs, merge checks
   jenkins/                   REST recipes + scripts/jenkins-build.sh (trigger/follow, log to file)
   argocd/                    read, diff, refresh, sync, wait; the commands that belong to DevOps
   kubernetes/                read-only kubectl: rollout, digests, pod failures, events, logs
@@ -27,6 +27,9 @@ other compatible agents.
 - **OpenClaw:** copy `SOUL.md` into your workspace (`~/.openclaw/workspace/SOUL.md`) and `skills/*` into `~/.openclaw/workspace/skills/`.
 - **Claude Code:** copy `skills/*` into `~/.claude/skills/`, and add `@path/to/SOUL.md` to the `CLAUDE.md` of the folder you run the bot from.
 
+Bitbucket and Jenkins are internal hosts, so run the bot on a machine
+inside the rnd network or on the VPN.
+
 Tools on PATH: `git`, `curl` (7.76+), `jq`, `argocd`, `kubectl`. Optional:
 `yq`, `crane` or `skopeo` (to look up digests), `kubectl-argo-rollouts`.
 
@@ -34,9 +37,10 @@ Tools on PATH: `git`, `curl` (7.76+), `jq`, `argocd`, `kubectl`. Optional:
 
 | Variable | Value |
 |---|---|
-| `JENKINS_URL`, `JENKINS_USER`, `JENKINS_TOKEN` | Your Jenkins user and an API token |
-| `BITBUCKET_USER`, `BITBUCKET_TOKEN` | Cloud: your Atlassian account email and a scoped API token (repository and pull request read/write) |
-| `BITBUCKET_URL`, `BITBUCKET_TOKEN` | Data Center: the server URL and a personal HTTP access token |
+| `JENKINS_URL`, `JENKINS_USER`, `JENKINS_TOKEN` | `https://jen.rnd.internal`, your Jenkins user and an API token (user menu, Security) |
+| `BITBUCKET_URL`, `BITBUCKET_TOKEN` | Bitbucket's **HTTP** base URL (not `bitbucket:7999`, which is SSH only; the Data Center default is `http://bitbucket:7990`) and a personal HTTP access token with project read and repository write |
+| SSH key | Registered in Bitbucket, so `git clone ssh://git@bitbucket:7999/...` works |
+| `CURL_CA_BUNDLE` | Only if `curl https://jen.rnd.internal` fails with a certificate error: the path to your company CA bundle |
 | `ARGOCD_SERVER`, `ARGOCD_AUTH_TOKEN` | Or run `argocd login --sso` once. Set `ARGOCD_OPTS=--grpc-web` if your ingress needs it |
 | kubeconfig | One context per cluster, named in `deploy-map.yaml` |
 

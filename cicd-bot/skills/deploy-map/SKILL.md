@@ -22,8 +22,15 @@ argocd account get-user-info                                  # shows "Logged In
 kubectl config get-contexts -o name
 ```
 
-For Bitbucket, use the auth line from the `bitbucket` skill. Record which
-tools work. If one fails, say so and map what you can with the rest.
+For Bitbucket, check `git ls-remote ssh://git@bitbucket:7999/<PROJECT>/<repo>.git HEAD`
+for git access. Then find the REST base URL as the `bitbucket` skill
+describes (it is not port 7999). Jenkins lives at `jen.rnd.internal`: use
+`https://` unless only `http://` answers, and record which one worked.
+
+A certificate error on an internal host means the company CA is missing.
+Ask for the CA bundle path and set `CURL_CA_BUNDLE`. Never fall back to
+`-k` or `--insecure`. Record which tools work. If one fails, say so and map
+what you can with the rest.
 
 ## 2. Service repo: what does the pipeline do?
 

@@ -1,70 +1,69 @@
 ---
 name: bitbucket
-description: Bitbucket Cloud and Data Center REST recipes for the deploy flow. Covers commit build statuses (which Jenkins posts), reading files without cloning, opening, inspecting and merging PRs in service and GitOps repos, and listing the commits between versions. Use whenever a deploy, rollback or diagnosis needs Bitbucket data or a PR.
+description: Bitbucket Data Center recipes for the deploy flow (git over SSH at bitbucket:7999, REST over HTTP). Covers commit build statuses (which Jenkins posts), reading files without cloning, opening, inspecting and merging PRs in service and GitOps repos, and listing the commits between versions. Use whenever a deploy, rollback or diagnosis needs Bitbucket data or a PR.
 ---
 
 # bitbucket
 
-Use local `git` for clone, branch, commit and push, with the developer's
-existing git credentials. Use the REST API for everything git can't do. If
-a Bitbucket MCP tool is connected, you can use it instead. The rules below
-still apply.
+This team runs Bitbucket **Data Center**. It has two endpoints:
 
-`tools.bitbucket` in `deploy-map.yaml` says which flavor this team runs.
+- **Git (SSH):** `ssh://git@bitbucket:7999/<PROJECT>/<repo>.git`. Use local
+  `git` for clone, branch, commit and push, with the developer's SSH key.
+  For the GitOps repo, a shallow clone is enough:
+  `git clone --depth 1 -b main ssh://git@bitbucket:7999/PROJ/k8s-config.git`.
+- **REST (HTTP):** `$BITBUCKET_URL`, from `tools.bitbucket_url` in
+  `deploy-map.yaml`. It is **not** port 7999, which only speaks SSH. If the
+  URL is still `unknown`, find it: `curl -sS "$CANDIDATE/status"` returns
+  `{"state":"RUNNING"}`. Try `https://bitbucket` first, then
+  `http://bitbucket:7990` (the Data Center default). Then ask the developer
+  to confirm and record it.
+
+If a Bitbucket MCP tool is connected, you can use it instead. The rules
+below still apply.
 
 ## Auth
 
-Never echo the token. Never put it in a URL.
+The REST API uses a personal HTTP access token. Never echo it, and never
+put it in a URL.
 
 ```bash
-# Cloud: Atlassian account email + scoped API token (app passwords are retired)
-bb() { curl -sS --fail-with-body -u "$BITBUCKET_USER:$BITBUCKET_TOKEN" -H 'Content-Type: application/json' "https://api.bitbucket.org/2.0$1" "${@:2}"; }
-# Data Center: personal HTTP access token
 bb() { curl -sS --fail-with-body -H "Authorization: Bearer $BITBUCKET_TOKEN" -H 'Content-Type: application/json' "$BITBUCKET_URL/rest/api/1.0$1" "${@:2}"; }
 ```
 
-Cloud workspace or repo access tokens are also Bearer tokens. Use them the
-same way as the Data Center line, with the Cloud base URL.
-
-Errors: `401` means bad or expired credentials. `403` means the token lacks
-a scope or permission. `404` can also mean "no access". Report these and
-don't work around them.
+Errors: `401` means bad or expired token. `403` means the token lacks a
+permission. `404` can also mean "no access". Report these and don't work
+around them.
 
 ## Recipes
 
-Path variables: Cloud `W/R` = workspace/repo. DC `P/R` = project key/repo slug.
+`P/R` = project key / repo slug (as in the SSH URL).
 
-| Task | Cloud (`/2.0` + ...) | Data Center (`/rest/api/1.0` + ...) |
-|---|---|---|
-| Default branch | `GET /repositories/W/R` → `.mainbranch.name` | `GET /projects/P/repos/R/default-branch` → `.displayId` |
-| Resolve branch to SHA | `GET /repositories/W/R/refs/branches/B` → `.target.hash` | `GET /projects/P/repos/R/branches?filterText=B` → `.values[].latestCommit` |
-| **Commit build statuses** | `GET /repositories/W/R/commit/SHA/statuses` → `.values[] {key,name,state,url}` | `GET $BITBUCKET_URL/rest/build-status/1.0/commits/SHA` (deprecated but still served; newest 100) → `.values[] {key,state,url}` |
-| Read file at ref | `GET /repositories/W/R/src/REF/PATH` | `GET /projects/P/repos/R/raw/PATH?at=REF` |
-| Commits between versions | `GET /repositories/W/R/commits/NEW?exclude=OLD` | `GET /projects/P/repos/R/commits?since=OLD&until=NEW` |
-| Open PR for branch | `GET /repositories/W/R/pullrequests` with `-G --data-urlencode 'q=source.branch.name="B" AND state="OPEN"'` | `GET /projects/P/repos/R/pull-requests?at=refs/heads/B&direction=OUTGOING&state=OPEN` |
-| **Create PR** | `POST /repositories/W/R/pullrequests` (body below) | `POST /projects/P/repos/R/pull-requests` (body below) |
-| PR state and approvals | `GET .../pullrequests/ID` → `.state`, `.participants[] {approved,role}` | `GET .../pull-requests/ID` → `.state`, `.reviewers[].approved`, `.version` |
-| PR builds / mergeability | `GET .../pullrequests/ID/statuses` | `GET .../pull-requests/ID/merge` → `.canMerge`, `.vetoes[].detailedMessage` |
-| Files changed in PR | `GET .../pullrequests/ID/diffstat` | `GET .../pull-requests/ID/changes` |
-| Comment on PR | `POST .../pullrequests/ID/comments` `{"content":{"raw":"..."}}` | `POST .../pull-requests/ID/comments` `{"text":"..."}` |
-| Merge PR | `POST .../pullrequests/ID/merge` `{"merge_strategy":"squash","close_source_branch":true}` | `POST .../pull-requests/ID/merge?version=VERSION` |
+| Task | `bb` path |
+|---|---|
+| Default branch | `GET /projects/P/repos/R/default-branch` (older versions: `/branches/default`) → `.displayId` |
+| Resolve branch to SHA | `GET /projects/P/repos/R/branches?filterText=B` → `.values[] \| select(.displayId=="B") \| .latestCommit` |
+| **Commit build statuses** | `curl ... "$BITBUCKET_URL/rest/build-status/1.0/commits/SHA"` (deprecated since 7.14 but still served; newest 100) → `.values[] {key,state,url}` |
+| Read file at ref | `GET /projects/P/repos/R/raw/PATH?at=REF` |
+| Commits between versions | `GET /projects/P/repos/R/commits?since=OLD&until=NEW` |
+| Open PR for branch | `GET /projects/P/repos/R/pull-requests?at=refs/heads/B&direction=OUTGOING&state=OPEN` |
+| **Create PR** | `POST /projects/P/repos/R/pull-requests` (body below) |
+| PR state and approvals | `GET /projects/P/repos/R/pull-requests/ID` → `.state`, `.reviewers[].approved`, `.version` |
+| **Can it merge?** | `GET /projects/P/repos/R/pull-requests/ID/merge` → `.canMerge`, `.conflicted`, `.vetoes[].detailedMessage` |
+| Files changed in PR | `GET /projects/P/repos/R/pull-requests/ID/changes` |
+| Comment on PR | `POST /projects/P/repos/R/pull-requests/ID/comments` `{"text":"..."}` |
+| Merge PR | `POST /projects/P/repos/R/pull-requests/ID/merge?version=VERSION` (uses the repo's configured merge strategy) |
 
-Status states: Cloud `SUCCESSFUL | FAILED | INPROGRESS | STOPPED`. DC
-`SUCCESSFUL | FAILED | INPROGRESS` (newer versions add `CANCELLED` and
-`UNKNOWN`). A commit is green only when **every** status key is
-`SUCCESSFUL`. Zero statuses means "not built yet", not green.
+Status states are `SUCCESSFUL | FAILED | INPROGRESS`; newer versions add
+`CANCELLED` and `UNKNOWN`. A commit is green only when **every** status
+key is `SUCCESSFUL`. Zero statuses means "not built yet", not green. The
+`url` of a status links straight to the Jenkins build.
 
-Paging: Cloud follows `.next` (add `pagelen=100`). DC loops while
-`.isLastPage == false`, passing `start=.nextPageStart` (add `limit=100`).
+Paging: loop while `.isLastPage == false`, passing
+`start=.nextPageStart`, and add `limit=100`.
 
-## PR bodies
+## Create a PR
 
 ```bash
-# Cloud
-jq -n --arg t "$TITLE" --arg d "$DESC" --arg s "$BRANCH" --arg b "$BASE" \
-  '{title:$t, description:$d, source:{branch:{name:$s}}, destination:{branch:{name:$b}}, close_source_branch:true}' \
-  | bb "/repositories/$W/$R/pullrequests" -X POST -d @- | jq -r .links.html.href
-# Data Center
 jq -n --arg t "$TITLE" --arg d "$DESC" --arg s "refs/heads/$BRANCH" --arg b "refs/heads/$BASE" --arg p "$P" --arg r "$R" \
   '{title:$t, description:$d, fromRef:{id:$s, repository:{slug:$r, project:{key:$p}}}, toRef:{id:$b, repository:{slug:$r, project:{key:$p}}}}' \
   | bb "/projects/$P/repos/$R/pull-requests" -X POST -d @- | jq -r '.links.self[0].href'
@@ -77,9 +76,9 @@ approve it without opening anything else.
 
 ## Rules
 
-- Merge only when the developer asks, and only when the API says it can be
-  merged. Never use admin override, never bypass merge checks, never change
-  branch permissions or required approvals.
+- Merge only when the developer asks, and only when `/merge` says
+  `canMerge: true`. Never use admin override, never bypass merge checks,
+  never change branch permissions or required approvals.
 - Never force-push to `main`, release branches or anyone else's branch.
 - Name config-repo branches `deploy/<service>-<env>-<short-sha>` or
   `rollback/<service>-<env>-<short-sha>`, so humans can tell which branches

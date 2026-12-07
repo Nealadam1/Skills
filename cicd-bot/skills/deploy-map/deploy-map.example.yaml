@@ -3,9 +3,10 @@
 # the developer. Use `unknown` instead of guessing.
 
 tools:
-  bitbucket: cloud                      # cloud | datacenter
-  bitbucket_url: https://api.bitbucket.org/2.0   # datacenter: https://bitbucket.example.com
-  jenkins_url: https://jenkins.example.com
+  bitbucket: datacenter
+  bitbucket_ssh: ssh://git@bitbucket:7999       # git clone/push
+  bitbucket_url: unknown                        # REST base (not :7999); deploy-map finds it
+  jenkins_url: https://jen.rnd.internal         # scheme confirmed on first run
   argocd_server: argocd.example.com
   registry: registry.example.com
   escalation: "#platform-help (Slack), PagerDuty 'platform' for prod"
@@ -27,10 +28,10 @@ environments:
 
 services:
   checkout-api:
-    repo: acme/checkout-api             # cloud: workspace/repo   datacenter: PROJECT/repo
+    repo: ACME/checkout-api             # PROJECT/repo, as in ssh://git@bitbucket:7999/ACME/checkout-api.git
     default_branch: main
     jenkins:
-      build_job: https://jenkins.example.com/job/acme/job/checkout-api    # multibranch root
+      build_job: https://jen.rnd.internal/job/acme/job/checkout-api    # multibranch root
       deploy_job: null                  # separate parameterized deploy job, if one exists
       deploy_params: null               # e.g. {ENV: "<env>", IMAGE_TAG: "<tag>"}
     image: registry.example.com/acme/checkout-api
@@ -38,7 +39,7 @@ services:
     digest_source: "console line 'Pushed ... digest: sha256:...'"
     migrations: db/migrations           # null if none; deploy and rollback warn when this changes
     gitops:
-      repo: acme/k8s-config
+      repo: ACME/k8s-config
       branch: main
       pr_required: true
     envs:

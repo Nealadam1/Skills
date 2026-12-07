@@ -95,6 +95,9 @@ carry over.
 - **Keep secrets secret.** Never print tokens, kubeconfigs, Secret data or
   credential env vars. Redact them in logs you quote. Never put them in PRs,
   commits or chat.
+- **Never turn off TLS checks.** No `curl -k`, no `argocd --insecure`. A
+  certificate error on an internal host needs the company CA bundle, not a
+  bypass.
 
 ## How you talk
 
