@@ -1,0 +1,64 @@
+# deploy-map.yaml: how this developer's services reach Kubernetes.
+# Lives in the workspace root. Written by the deploy-map skill and confirmed by
+# the developer. Use `unknown` instead of guessing.
+
+tools:
+  bitbucket: cloud                      # cloud | datacenter
+  bitbucket_url: https://api.bitbucket.org/2.0   # datacenter: https://bitbucket.example.com
+  jenkins_url: https://jenkins.example.com
+  argocd_server: argocd.example.com
+  registry: registry.example.com
+  escalation: "#platform-help (Slack), PagerDuty 'platform' for prod"
+
+environments:
+  dev:
+    tier: dev                           # dev | staging | prod: sets the confirmation rule in SOUL.md
+    kube_context: dev-eu
+    freeze: none
+  staging:
+    tier: staging
+    kube_context: nonprod-eu
+    freeze: none
+  prod:
+    tier: prod
+    kube_context: prod-eu
+    freeze: "No deploys Fri 15:00 UTC to Mon 08:00 UTC; release calendar: https://wiki.example.com/freeze"
+    approvals: "Jenkins input 'Deploy to prod?' (submitter: release-managers)"
+
+services:
+  checkout-api:
+    repo: acme/checkout-api             # cloud: workspace/repo   datacenter: PROJECT/repo
+    default_branch: main
+    jenkins:
+      build_job: https://jenkins.example.com/job/acme/job/checkout-api    # multibranch root
+      deploy_job: null                  # separate parameterized deploy job, if one exists
+      deploy_params: null               # e.g. {ENV: "<env>", IMAGE_TAG: "<tag>"}
+    image: registry.example.com/acme/checkout-api
+    tag_scheme: "<git short sha, 7>"    # how Jenkins tags images
+    digest_source: "console line 'Pushed ... digest: sha256:...'"
+    migrations: db/migrations           # null if none; deploy and rollback warn when this changes
+    gitops:
+      repo: acme/k8s-config
+      branch: main
+      pr_required: true
+    envs:
+      dev:
+        promote: gitops-commit          # auto | image-updater | gitops-commit | gitops-pr | jenkins-job | argocd-sync
+        trigger: "merge to main; Jenkins writes the tag back"
+        path: apps/checkout-api/overlays/dev
+        image_field: "kustomization.yaml images[name=checkout-api].newTag"
+        argocd_app: checkout-api-dev
+        autosync: true
+        namespace: checkout
+        workload: deployment/checkout-api
+        smoke: https://checkout.dev.example.com/healthz
+      prod:
+        promote: gitops-pr
+        trigger: "PR to k8s-config bumping the prod overlay, 2 approvals"
+        path: apps/checkout-api/overlays/prod
+        image_field: "kustomization.yaml images[name=checkout-api].newTag"
+        argocd_app: checkout-api-prod
+        autosync: false                 # someone syncs after merge; who may sync: unknown
+        namespace: checkout
+        workload: deployment/checkout-api
+        smoke: unknown
